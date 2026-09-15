@@ -102,6 +102,7 @@ type SortField =
   | 'nombre' | 'codigo_interno' | 'precio_venta'
   | 'stock_actual' | 'unidad' | 'updated_at' | 'activo'
 type SortDir   = 'asc' | 'desc'
+type Estado    = 'activos' | 'inactivos' | 'todos'
 
 interface Props {
   productos:   Producto[]
@@ -113,12 +114,13 @@ interface Props {
   esAdmin?:    boolean
   q:           string
   cat:         string
+  estado:      Estado
   sort:        SortField
   dir:         SortDir
 }
 
 export default function ProductosCliente({
-  productos, total, page, pageSize, categorias, puedeEditar = true, esAdmin = false, q, cat, sort, dir,
+  productos, total, page, pageSize, categorias, puedeEditar = true, esAdmin = false, q, cat, estado, sort, dir,
 }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -146,8 +148,9 @@ export default function ProductosCliente({
   const [presentacionesDe, setPresentacionesDe] = useState<Producto | null>(null)
 
   // Confirmación de eliminación
-  const [confirmEliminar, setConfirmEliminar] = useState(false)
-  const [eliminando,      setEliminando]      = useState(false)
+  const [confirmEliminar,        setConfirmEliminar]        = useState(false)
+  const [eliminando,             setEliminando]             = useState(false)
+  const [bloqueadoPorHistorial,  setBloqueadoPorHistorial]  = useState(false)
 
   // Búsqueda con debounce (no hace navigate en cada tecla)
   const debounceRef      = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -156,20 +159,22 @@ export default function ProductosCliente({
   const kbScanTimesRef   = useRef<number[]>([])
   const [busquedaLocal, setBusquedaLocal] = useState(q)
 
-  const navigate = useCallback((params: { q?: string; cat?: string; p?: number; sort?: SortField; dir?: SortDir }) => {
+  const navigate = useCallback((params: { q?: string; cat?: string; estado?: Estado; p?: number; sort?: SortField; dir?: SortDir }) => {
     const sp = new URLSearchParams()
-    const newQ    = params.q    !== undefined ? params.q    : q
-    const newCat  = params.cat  !== undefined ? params.cat  : cat
-    const newP    = params.p    !== undefined ? params.p    : 1
-    const newSort = params.sort !== undefined ? params.sort : sort
-    const newDir  = params.dir  !== undefined ? params.dir  : dir
-    if (newQ)              sp.set('q',    newQ)
-    if (newCat)            sp.set('cat',  newCat)
-    if (newP > 1)          sp.set('p',    String(newP))
+    const newQ      = params.q      !== undefined ? params.q      : q
+    const newCat    = params.cat    !== undefined ? params.cat    : cat
+    const newEstado = params.estado !== undefined ? params.estado : estado
+    const newP      = params.p      !== undefined ? params.p      : 1
+    const newSort   = params.sort   !== undefined ? params.sort   : sort
+    const newDir    = params.dir    !== undefined ? params.dir    : dir
+    if (newQ)                 sp.set('q',      newQ)
+    if (newCat)                sp.set('cat',    newCat)
+    if (newEstado !== 'activos') sp.set('estado', newEstado)
+    if (newP > 1)              sp.set('p',      String(newP))
     if (newSort !== 'nombre') sp.set('sort', newSort)
     if (newDir  !== 'asc')    sp.set('dir',  newDir)
     startTransition(() => router.push(`/productos?${sp.toString()}`))
-  }, [q, cat, sort, dir, router])
+  }, [q, cat, estado, sort, dir, router])
 
   // Scanner global: dispara cuando el input de búsqueda NO tiene foco
   useBarcodeScanner((code) => {
@@ -336,11 +341,22 @@ export default function ProductosCliente({
     const result = await eliminarProducto(productoEditando.id)
     if (result?.error) {
       setError(result.error)
+      setBloqueadoPorHistorial(!!result.bloqueadoPorHistorial)
       setEliminando(false)
-      setConfirmEliminar(false)
       return
     }
     setConfirmEliminar(false)
+    cerrarModal()
+    setEliminando(false)
+    startTransition(() => router.refresh())
+  }
+
+  async function handleDesactivarDesdeEliminar() {
+    if (!productoEditando) return
+    setEliminando(true)
+    await toggleActivoProducto(productoEditando.id, false)
+    setConfirmEliminar(false)
+    setBloqueadoPorHistorial(false)
     cerrarModal()
     setEliminando(false)
     startTransition(() => router.refresh())
@@ -469,6 +485,17 @@ export default function ProductosCliente({
             <option key={c.id} value={c.id}>{c.nombre}</option>
           ))}
         </select>
+        <select
+          id="estado-filtro"
+          name="estado-filtro"
+          value={estado}
+          onChange={(e) => navigate({ estado: e.target.value as Estado, p: 1 })}
+          className="px-3 py-2.5 text-sm rounded-lg border border-slate-200 text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
+        >
+          <option value="activos">Activos</option>
+          <option value="inactivos">Desactivados</option>
+          <option value="todos">Todos</option>
+        </select>
         <button
           onClick={() => setSoloFavoritos(f => !f)}
           className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-sm transition-colors whitespace-nowrap ${
@@ -483,7 +510,7 @@ export default function ProductosCliente({
       </div>
 
       <p className="text-xs text-slate-400 mb-3">
-        {(q || cat)
+        {(q || cat || estado !== 'activos')
           ? `${total.toLocaleString('es-AR')} resultado${total !== 1 ? 's' : ''}`
           : `Mostrando ${Math.min((page - 1) * pageSize + 1, total)}–${Math.min(page * pageSize, total)} de ${total.toLocaleString('es-AR')}`
         }
@@ -886,7 +913,7 @@ export default function ProductosCliente({
                   {productoEditando && (
                     <button
                       type="button"
-                      onClick={() => setConfirmEliminar(true)}
+                      onClick={() => { setError(null); setBloqueadoPorHistorial(false); setConfirmEliminar(true) }}
                       className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -947,19 +974,29 @@ export default function ProductosCliente({
             )}
             <div className="flex gap-3 pt-1">
               <button
-                onClick={() => setConfirmEliminar(false)}
+                onClick={() => { setConfirmEliminar(false); setError(null); setBloqueadoPorHistorial(false) }}
                 disabled={eliminando}
                 className="flex-1 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors disabled:opacity-50"
               >
                 Cancelar
               </button>
-              <button
-                onClick={handleEliminar}
-                disabled={eliminando}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-60"
-              >
-                {eliminando ? 'Eliminando...' : 'Eliminar'}
-              </button>
+              {bloqueadoPorHistorial ? (
+                <button
+                  onClick={handleDesactivarDesdeEliminar}
+                  disabled={eliminando}
+                  className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition-colors disabled:opacity-60"
+                >
+                  {eliminando ? 'Desactivando...' : 'Desactivar en su lugar'}
+                </button>
+              ) : (
+                <button
+                  onClick={handleEliminar}
+                  disabled={eliminando}
+                  className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-60"
+                >
+                  {eliminando ? 'Eliminando...' : 'Eliminar'}
+                </button>
+              )}
             </div>
           </div>
         </div>

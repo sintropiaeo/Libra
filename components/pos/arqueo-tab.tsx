@@ -141,7 +141,7 @@ function CajaCerrada({ onRefresh }: { onRefresh: () => void }) {
               placeholder="0"
               value={monto}
               onChange={e => setMonto(e.target.value)}
-              className="w-full pl-7 pr-4 py-3 text-lg font-bold border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50"
+              className="w-full pl-7 pr-4 py-3 text-lg font-bold text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50"
               autoFocus
             />
           </div>
@@ -523,7 +523,7 @@ function ModalCierre({
                       placeholder="0"
                       value={montosContados[metodo] ?? ''}
                       onChange={e => setMontosContados(prev => ({ ...prev, [metodo]: e.target.value }))}
-                      className="w-full pl-7 pr-4 py-2.5 text-base font-bold border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50"
+                      className="w-full pl-7 pr-4 py-2.5 text-base font-bold text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50"
                     />
                   </div>
 

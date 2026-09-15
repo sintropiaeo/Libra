@@ -316,14 +316,14 @@ export default function ReportesCliente({ ventas }: { ventas: Venta[] }) {
             type="date"
             value={customDesde}
             onChange={(e) => setCustomDesde(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="px-3 py-1.5 text-sm text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <span className="text-sm text-slate-600">hasta</span>
           <input
             type="date"
             value={customHasta}
             onChange={(e) => setCustomHasta(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="px-3 py-1.5 text-sm text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           {customDesde && customHasta && (
             <span className="text-xs text-slate-400">

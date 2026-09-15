@@ -404,7 +404,7 @@ body{font-family:Arial,sans-serif}
                             value={item.texto}
                             onChange={e => setTextoItem(item.producto.id, e.target.value)}
                             placeholder="Texto de la etiqueta"
-                            className={`flex-1 min-w-0 px-2 py-1 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${excede ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`}
+                            className={`flex-1 min-w-0 px-2 py-1 text-sm text-slate-900 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${excede ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`}
                           />
                           {!esBase && (
                             <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-violet-700 bg-violet-100 rounded px-1.5 py-0.5">

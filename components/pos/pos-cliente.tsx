@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { crearVenta, buscarProductosPOS, convertirVentaAFacturaX, actualizarPrecioProducto, guardarOrdenFavoritos } from '@/app/(dashboard)/ventas/nueva/actions'
 import type { ProductoPOS, PresentacionPOS } from '@/app/(dashboard)/ventas/nueva/actions'
+import { toggleFavoritoProducto } from '@/app/(dashboard)/productos/actions'
 import { obtenerVentaDetalle } from '@/app/(dashboard)/comprobantes/actions'
 import type { ConfiguracionTicket } from '@/lib/permisos'
 import { generarHTMLTicket } from '@/lib/ticket'
@@ -259,15 +260,17 @@ export default function PosCliente({
     setTimeout(() => setStockError(null), 3000)
   }
 
-  // Muestra el selector si el producto tiene presentaciones activas (agregado manual);
-  // si el resultado ya matcheó una presentación por código, agrega esa; si no, la base.
-  function pedirAgregar(p: Producto): boolean {
-    if (p.match_presentacion) return agregarAlCarrito(p, p.match_presentacion)
+  // Muestra el selector si el producto tiene presentaciones activas — tanto si se
+  // eligió a mano como si se escaneó el código del producto base (antes el escaneo
+  // se saltaba este selector y agregaba la base directo). Si el código escaneado ya
+  // matcheó una presentación puntual, esa se agrega directo, sin preguntar.
+  function pedirAgregar(p: Producto): 'added' | 'selector' | 'sin-stock' {
+    if (p.match_presentacion) return agregarAlCarrito(p, p.match_presentacion) ? 'added' : 'sin-stock'
     if (p.presentaciones && p.presentaciones.length > 0) {
       setSelectorProducto(p)
-      return true
+      return 'selector'
     }
-    return agregarAlCarrito(p)
+    return agregarAlCarrito(p) ? 'added' : 'sin-stock'
   }
 
   function agregarAlCarrito(p: Producto, presentacion: PresentacionPOS | null = null, cantidad = 1): boolean {
@@ -305,10 +308,15 @@ export default function PosCliente({
     return true
   }
 
+  // Devuelve el foco al buscador después de cada click en +/- del carrito:
+  // si el foco quedara en el botón o en el input de cantidad, el próximo
+  // código escaneado se "escribiría" ahí en vez de disparar una búsqueda
+  // nueva, y esa cantidad terminaba sumándose al producto equivocado.
   function incrementar(id: string) {
     setCart((prev) =>
       prev.map((i) => (i.lineId === id ? { ...i, cantidad: i.cantidad + 1 } : i))
     )
+    searchRef.current?.focus()
   }
 
   function decrementar(id: string) {
@@ -318,6 +326,7 @@ export default function PosCliente({
       if (item.cantidad <= 1) return prev.filter((i) => i.lineId !== id)
       return prev.map((i) => (i.lineId === id ? { ...i, cantidad: i.cantidad - 1 } : i))
     })
+    searchRef.current?.focus()
   }
 
   function setCantidad(id: string, v: number) {
@@ -372,6 +381,20 @@ export default function PosCliente({
       nuevos.splice(toVisibleIdx, 0, moved)
       return [...nuevos, ...otros]
     })
+  }
+
+  // Sacar un favorito arrastrándolo a la zona de "soltar acá" durante "Editar orden".
+  // El producto sigue existiendo, solo deja de ser favorito.
+  async function quitarFavoritoDesdeArrastre(visibleIdx: number) {
+    const visibles = favoritosLocal.filter((p) => (p.tipo ?? 'producto') === favTab)
+    const producto = visibles[visibleIdx]
+    if (!producto) return
+    setFavoritosLocal((prev) => prev.filter((p) => p.id !== producto.id))
+    const result = await toggleFavoritoProducto(producto.id, false)
+    if (result?.error) {
+      setFavoritosLocal((prev) => [...prev, producto])
+      showToast('error', result.error)
+    }
   }
 
   async function guardarOrden() {
@@ -434,14 +457,20 @@ export default function PosCliente({
 
     if (resultadosBusqueda.length > 0) {
       const wasScanner = isScannerRef.current
-      if (wasScanner && sonidoEscaneo) playBeep()
       isScannerRef.current = false
       const r = resultadosBusqueda[0]
-      // Escaneo: agrega la presentación matcheada o la base. Enter manual: abre selector si corresponde.
-      const agregado = wasScanner ? agregarAlCarrito(r, r.match_presentacion ?? null) : pedirAgregar(r)
+      // Mismo camino para escaneo y carga manual: pedirAgregar decide si hace
+      // falta preguntar la presentación o si se puede agregar directo.
+      const resultado = pedirAgregar(r)
       if (wasScanner) {
-        if (agregado) showToast('success', `Agregado: ${r.match_presentacion ? `${r.nombre} · ${r.match_presentacion.nombre}` : r.nombre}`)
-        else          showToast('error',   `"${r.nombre}" sin stock`)
+        if (resultado === 'added') {
+          if (sonidoEscaneo) playBeep()
+          showToast('success', `Agregado: ${r.match_presentacion ? `${r.nombre} · ${r.match_presentacion.nombre}` : r.nombre}`)
+        } else if (resultado === 'sin-stock') {
+          showToast('error', `"${r.nombre}" sin stock`)
+        }
+        // resultado === 'selector': se abrió el modal de presentaciones, todavía
+        // no se agregó nada — no corresponde avisar nada hasta que se confirme ahí.
       }
       return
     }
@@ -460,10 +489,11 @@ export default function PosCliente({
       if (resultados.length > 0) {
         if (sonidoEscaneo) playBeep()
         const r = resultados[0]
-        const agregado = wasScanner ? agregarAlCarrito(r, r.match_presentacion ?? null) : pedirAgregar(r)
+        const resultado = pedirAgregar(r)
         if (wasScanner) {
-          if (agregado) showToast('success', `Agregado: ${r.match_presentacion ? `${r.nombre} · ${r.match_presentacion.nombre}` : r.nombre}`)
-          else          showToast('error',   `"${r.nombre}" sin stock`)
+          if (resultado === 'added')          showToast('success', `Agregado: ${r.match_presentacion ? `${r.nombre} · ${r.match_presentacion.nombre}` : r.nombre}`)
+          else if (resultado === 'sin-stock') showToast('error',   `"${r.nombre}" sin stock`)
+          // resultado === 'selector': se abrió el modal de presentaciones, se avisa recién al confirmar.
         }
       } else {
         mostrarStockError(`Código "${busqueda}" no encontrado`)
@@ -480,9 +510,11 @@ export default function PosCliente({
   }
   function incS(id: string) {
     setCantServicio((prev) => ({ ...prev, [id]: (prev[id] ?? 1) + 1 }))
+    searchRef.current?.focus()
   }
   function decS(id: string) {
     setCantServicio((prev) => ({ ...prev, [id]: Math.max(1, (prev[id] ?? 1) - 1) }))
+    searchRef.current?.focus()
   }
   function agregarServicio(p: Producto) {
     agregarAlCarrito(p, null, getCantS(p.id))
@@ -793,6 +825,16 @@ export default function PosCliente({
                   </div>
                 )
               })()}
+              {editandoFavoritos && (
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => { if (dragFavIndex !== null) quitarFavoritoDesdeArrastre(dragFavIndex); setDragFavIndex(null) }}
+                  className="mx-4 mb-3 flex items-center justify-center gap-2 py-2.5 rounded-xl border-2 border-dashed border-red-300 bg-red-50/60 text-red-500 text-xs font-medium"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Soltar acá para sacar de favoritos
+                </div>
+              )}
             </div>
           )}
 
@@ -858,6 +900,7 @@ export default function PosCliente({
                       onDec={() => decS(p.id)}
                       onCantidadChange={(v) => setCantS(p.id, v)}
                       onAgregar={() => agregarServicio(p)}
+                      searchRef={searchRef}
                     />
                   ))}
                 </ul>
@@ -978,6 +1021,8 @@ export default function PosCliente({
                             min={1}
                             value={item.cantidad}
                             onChange={(e) => setCantidad(item.lineId, parseInt(e.target.value))}
+                            onKeyDown={(e) => { if (e.key === 'Enter') searchRef.current?.focus() }}
+                            onBlur={() => searchRef.current?.focus()}
                             className="w-11 text-center text-sm font-bold text-slate-900 border border-slate-200 rounded-lg py-1 focus:outline-none focus:ring-1 focus:ring-blue-500"
                           />
                           <button
@@ -1514,7 +1559,7 @@ function ModalImpresion({
 // ─── Tarjeta de servicio ──────────────────────────────────────────────────────
 
 function ServicioCard({
-  producto, cantidad, onInc, onDec, onCantidadChange, onAgregar,
+  producto, cantidad, onInc, onDec, onCantidadChange, onAgregar, searchRef,
 }: {
   producto:         Producto
   cantidad:         number
@@ -1522,6 +1567,7 @@ function ServicioCard({
   onDec:            () => void
   onCantidadChange: (v: number) => void
   onAgregar:        () => void
+  searchRef:        React.RefObject<HTMLInputElement | null>
 }) {
   const subtotal = producto.precio_venta * cantidad
 
@@ -1548,7 +1594,8 @@ function ServicioCard({
           onChange={(e) => onCantidadChange(parseInt(e.target.value) || 1)}
           onKeyDown={(e) => e.key === 'Enter' && onAgregar()}
           onClick={(e) => (e.target as HTMLInputElement).select()}
-          className="w-16 text-center text-lg font-bold border border-slate-200 rounded-lg py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          onBlur={() => searchRef.current?.focus()}
+          className="w-16 text-center text-lg font-bold text-slate-900 border border-slate-200 rounded-lg py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         />
         <button
           onClick={onInc}

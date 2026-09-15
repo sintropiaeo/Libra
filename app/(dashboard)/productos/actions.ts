@@ -6,7 +6,7 @@ import { puedeEditarProductos, esAdmin } from '@/lib/permisos'
 import type { Perfil } from '@/lib/permisos'
 import { redondearPrecio } from '@/lib/utils'
 
-type ActionResult = { error?: string; success?: boolean }
+type ActionResult = { error?: string; success?: boolean; bloqueadoPorHistorial?: boolean }
 
 async function verificarEditorProductos() {
   const supabase = createClient()
@@ -128,7 +128,17 @@ export async function eliminarProducto(id: string): Promise<ActionResult> {
   if (!ctx) return { error: 'Sin permisos.' }
   const { supabase } = ctx
   const { error } = await supabase.from('productos').delete().eq('id', id)
-  if (error) return { error: error.message }
+  if (error) {
+    // 23503 = foreign_key_violation — el producto está en ventas/compras pasadas.
+    // No se puede borrar sin perder ese historial; se ofrece desactivarlo en su lugar.
+    if (error.code === '23503') {
+      return {
+        bloqueadoPorHistorial: true,
+        error: 'Este producto tiene ventas o compras registradas — no se puede eliminar sin perder ese historial. Podés desactivarlo en su lugar: no va a aparecer más en la lista ni se va a poder vender, pero se conserva el historial y se puede reactivar cuando quieras.',
+      }
+    }
+    return { error: error.message }
+  }
   revalidatePath('/productos')
   revalidatePath('/ventas/nueva')
   return { success: true }

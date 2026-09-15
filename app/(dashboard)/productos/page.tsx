@@ -16,16 +16,20 @@ const SORT_FIELDS: SortField[] = [
   'nombre', 'codigo_interno', 'precio_venta', 'stock_actual', 'unidad', 'updated_at', 'activo',
 ]
 
+type Estado = 'activos' | 'inactivos' | 'todos'
+
 export default async function ProductosPage({
   searchParams,
 }: {
-  searchParams: { q?: string; cat?: string; p?: string; sort?: string; dir?: string }
+  searchParams: { q?: string; cat?: string; p?: string; sort?: string; dir?: string; estado?: string }
 }) {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
   const q       = searchParams.q?.trim()   ?? ''
   const cat     = searchParams.cat?.trim() ?? ''
+  const estado  = (['activos', 'inactivos', 'todos'].includes(searchParams.estado ?? '')
+    ? searchParams.estado : 'activos') as Estado
   const page    = Math.max(1, Number(searchParams.p ?? '1'))
   const sort    = (SORT_FIELDS.includes(searchParams.sort as SortField) ? searchParams.sort : 'nombre') as SortField
   const dir     = (searchParams.dir === 'desc' ? 'desc' : 'asc') as SortDir
@@ -51,6 +55,8 @@ export default async function ProductosPage({
 
   if (q)   query = query.or(`nombre.ilike.%${q}%,codigo_barras.eq.${q},codigo_interno.ilike.%${q}%`)
   if (cat) query = query.eq('categoria_id', cat)
+  if (estado === 'activos')   query = query.eq('activo', true)
+  if (estado === 'inactivos') query = query.eq('activo', false)
 
   const [{ data: productosRaw, count }, { data: categorias }, { data: perfilData }] = await Promise.all([
     query,
@@ -70,6 +76,7 @@ export default async function ProductosPage({
       esAdmin={esAdmin(perfilData as Perfil | null)}
       q={q}
       cat={cat}
+      estado={estado}
       sort={sort}
       dir={dir}
     />
