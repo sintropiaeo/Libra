@@ -64,7 +64,8 @@ export default async function DashboardPage() {
     supabase
       .from('productos')
       .select('id, nombre, stock_actual, stock_minimo, unidad, categorias ( nombre )')
-      .eq('activo', true),
+      .eq('activo', true)
+      .eq('stock_bajo', true),
     supabase
       .from('arqueos_caja')
       .select('monto_inicial, fecha_apertura')
@@ -100,10 +101,10 @@ export default async function DashboardPage() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
 
-  // Stock bajo
+  // Stock bajo — ya viene filtrado desde la base (columna calculada stock_bajo),
+  // así que acá solo se ordena.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const stockBajo = ((productosRes.data ?? []) as any[])
-    .filter((p) => p.stock_actual < p.stock_minimo)
     .sort((a, b) => (a.stock_actual - a.stock_minimo) - (b.stock_actual - b.stock_minimo))
 
   const arqueo = arqueoRes.data
