@@ -114,6 +114,17 @@ export default function ActualizarPreciosModal({
   const tieneNombre = mapeo.some((m) => m.destino === 'nombre')
   const tienePrecio = mapeo.some((m) => m.destino === 'precio_venta' || m.destino === 'precio_costo')
 
+  // Dos columnas del Excel mapeadas al mismo campo es casi siempre un error de
+  // carga (p. ej. "Fecha Modificación" y "Precio Final" las dos a "Precio venta")
+  // — filaAPrecio solo usa la primera en orden de columna y la otra se pierde
+  // en silencio, así que hay que bloquear el paso siguiente hasta que se resuelva.
+  const conteoDestino = mapeo.reduce<Record<string, number>>((acc, m) => {
+    if (m.destino) acc[m.destino] = (acc[m.destino] ?? 0) + 1
+    return acc
+  }, {})
+  const destinosDuplicados = new Set(Object.entries(conteoDestino).filter(([, n]) => n > 1).map(([d]) => d))
+  const hayDuplicados = destinosDuplicados.size > 0
+
   // ─── Convertir fila → FilaPrecio ──────────────────────────────────────────────
 
   function filaAPrecio(fila: Record<string, unknown>): FilaPrecio {
@@ -232,27 +243,42 @@ export default function ActualizarPreciosModal({
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                  {mapeo.map((m) => (
-                    <div key={m.origen} className="flex items-center gap-3 px-4 py-2.5">
-                      <span className="flex-1 min-w-0 text-sm text-slate-700 truncate">{m.origen}</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                      <select
-                        value={m.destino}
-                        onChange={(e) => setDestino(m.origen, e.target.value as CampoDestino)}
-                        className="w-44 shrink-0 px-2 py-1.5 text-sm border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="">— Ignorar —</option>
-                        {CAMPOS_DESTINO.map((c) => (
-                          <option key={c.value} value={c.value}>{c.label}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ))}
+                  {mapeo.map((m) => {
+                    const duplicado = m.destino !== '' && destinosDuplicados.has(m.destino)
+                    return (
+                      <div key={m.origen} className={`flex items-center gap-3 px-4 py-2.5 ${duplicado ? 'bg-red-50' : ''}`}>
+                        <div className="flex-1 min-w-0">
+                          <span className="text-sm text-slate-700 truncate block">{m.origen}</span>
+                          {duplicado && (
+                            <span className="text-[11px] text-red-600 font-medium">
+                              Otra columna ya usa este campo — solo se va a usar una de las dos
+                            </span>
+                          )}
+                        </div>
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                        <select
+                          value={m.destino}
+                          onChange={(e) => setDestino(m.origen, e.target.value as CampoDestino)}
+                          className={`w-44 shrink-0 px-2 py-1.5 text-sm border rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 ${duplicado ? 'border-red-400' : 'border-slate-200'}`}
+                        >
+                          <option value="">— Ignorar —</option>
+                          {CAMPOS_DESTINO.map((c) => (
+                            <option key={c.value} value={c.value}>{c.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
 
               {!tieneNombre && <p className="text-xs text-amber-600">Falta mapear el campo <b>Nombre</b>.</p>}
               {!tienePrecio && <p className="text-xs text-amber-600">Mapeá al menos <b>Precio venta</b> o <b>Precio costo</b>.</p>}
+              {hayDuplicados && (
+                <p className="text-xs text-red-600 font-medium">
+                  Hay más de una columna asignada al mismo campo (marcadas en rojo). Corregilo antes de continuar — si no, una de las dos se ignora sin aviso.
+                </p>
+              )}
 
               <div className="flex items-center justify-between pt-1">
                 <button
@@ -263,7 +289,7 @@ export default function ActualizarPreciosModal({
                 </button>
                 <button
                   onClick={analizar}
-                  disabled={!tieneNombre || !tienePrecio}
+                  disabled={!tieneNombre || !tienePrecio || hayDuplicados}
                   className="px-5 py-2.5 text-sm font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg transition-colors"
                 >
                   Analizar
